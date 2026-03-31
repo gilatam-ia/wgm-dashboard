@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WGM Chile — Dashboard en vivo</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f1f5f9; color: #1e293b; }
+.header { background: linear-gradient(135deg, #1B3F8B, #0D2460); color: white; padding: 30px 20px; text-align: center; }
+.header h1 { font-size: 24px; margin-bottom: 4px; }
+.header p { color: #93c5fd; font-size: 13px; }
+.container { max-width: 1000px; margin: 0 auto; padding: 20px; }
+
+.login-box { max-width: 400px; margin: 40px auto; background: white; border-radius: 16px; padding: 30px; box-shadow: 0 4px 16px rgba(0,0,0,0.1); }
+.login-box h2 { font-size: 18px; margin-bottom: 16px; color: #1B3F8B; }
+.login-box label { display: block; font-size: 12px; font-weight: 600; color: #64748b; margin-bottom: 4px; margin-top: 12px; }
+.login-box input { width: 100%; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none; }
+.login-box input:focus { border-color: #1B3F8B; box-shadow: 0 0 0 3px rgba(27,63,139,0.1); }
+.login-box button { width: 100%; margin-top: 20px; padding: 12px; background: #1B3F8B; color: white; border: none; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; }
+.login-box button:hover { background: #0D2460; }
+.login-box .error { color: #dc2626; font-size: 13px; margin-top: 8px; display: none; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
+.stat { background: white; border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); text-align: center; }
+.stat .number { font-size: 28px; font-weight: 800; }
+.stat .label { font-size: 11px; color: #64748b; margin-top: 4px; }
+
+.card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.card h3 { font-size: 15px; color: #1B3F8B; margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { background: #f8fafc; text-align: left; padding: 8px 10px; font-size: 11px; text-transform: uppercase; color: #64748b; }
+td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; }
+
+.loading { text-align: center; padding: 40px; color: #94a3b8; }
+.spinner { display: inline-block; width: 24px; height: 24px; border: 3px solid #e2e8f0; border-top-color: #1B3F8B; border-radius: 50%; animation: spin 0.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hidden { display: none; }
+.severity-high { color: #dc2626; font-weight: 700; }
+.severity-medium { color: #ea580c; font-weight: 600; }
+.severity-low { color: #16a34a; }
+.footer { text-align: center; padding: 30px; color: #94a3b8; font-size: 12px; }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #16a34a; margin-right: 6px; animation: pulse 2s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>WGM Chile — Diagnóstico Odoo 18</h1>
+  <p>Datos en vivo desde wgmchile.odoo.com</p>
+</div>
+
+<div class="container">
+  <!-- Login -->
+  <div id="loginSection" class="login-box">
+    <h2>Conectar con Odoo</h2>
+    <p style="font-size:13px;color:#64748b;margin-bottom:12px;">Ingresa tus credenciales para ver el estado en vivo del sistema.</p>
+    <label>URL Odoo</label>
+    <input id="odooUrl" value="https://wgmchile.odoo.com" />
+    <label>Base de datos</label>
+    <input id="odooDb" value="indasoge-spa-wgm-main-4170857" />
+    <label>Usuario (email)</label>
+    <input id="odooUser" value="comercial@wgmchile.com" />
+    <label>API Key</label>
+    <input id="odooKey" type="password" placeholder="Ingresa tu API Key de Odoo" />
+    <button onclick="connectOdoo()">Conectar y analizar</button>
+    <div id="loginError" class="error"></div>
+  </div>
+
+  <!-- Dashboard (hidden until connected) -->
+  <div id="dashboard" class="hidden">
+    <p style="margin-bottom:20px;font-size:13px;color:#64748b;"><span class="live-dot"></span> Conectado en vivo a <strong id="connectedUrl"></strong></p>
+
+    <div class="stats" id="statsGrid"></div>
+
+    <div class="card">
+      <h3>Líneas sin conciliar por cuenta</h3>
+      <table>
+        <thead><tr><th>Cantidad</th><th>Cuenta</th><th>% del total</th></tr></thead>
+        <tbody id="unrecTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Partners con RUT duplicado</h3>
+      <table>
+        <thead><tr><th>RUT</th><th>Veces</th><th>Nombres</th></tr></thead>
+        <tbody id="dupPartnersTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Asientos posiblemente duplicados (Top 15)</h3>
+      <table>
+        <thead><tr><th>Referencia</th><th>Monto</th><th>Fecha</th><th>Veces</th></tr></thead>
+        <tbody id="dupMovesTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Productos con nombre duplicado (Top 20)</h3>
+      <table>
+        <thead><tr><th>Producto</th><th>Veces</th><th>Códigos</th></tr></thead>
+        <tbody id="dupProductsTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card" style="border-left:4px solid #1B3F8B;">
+      <h3>Plan de acción</h3>
+      <ol style="font-size:14px;line-height:2.2;padding-left:20px;">
+        <li><strong>Cambiar repositorio en Odoo.sh</strong> — Para que podamos aplicar los fixes</li>
+        <li><strong>Crear rama staging</strong> — Copia de producción para probar sin riesgo</li>
+        <li><strong>Ejecutar conciliación automática</strong> — Resolver el 60-70% de las líneas sin conciliar</li>
+        <li><strong>Fusionar duplicados</strong> — Partners, productos y asientos</li>
+        <li><strong>Revisión con contador</strong> — Verificar saldos post-limpieza</li>
+        <li><strong>Aprobación del cliente</strong> — Solo con su OK se aplica en producción</li>
+      </ol>
+    </div>
+  </div>
+
+  <div id="loadingSection" class="loading hidden">
+    <div class="spinner"></div>
+    <p style="margin-top:12px;">Analizando base de datos... puede tomar unos segundos.</p>
+  </div>
+</div>
+
+<div class="footer">
+  <strong>Grupo Intelecto</strong> · grupointelecto.cl · Patricio Navarro · Carlos Espinoza
+</div>
+
+<script>
+// Odoo JSON-RPC client
+async function odooRpc(url, db, uid, key, model, method, args, kwargs = {}) {
+  const res = await fetch(url + '/jsonrpc', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'call',
+      params: { service: 'object', method: 'execute_kw', args: [db, uid, key, model, method, ...args, kwargs] }
+    })
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.data?.message || data.error.message || 'Error');
+  return data.result;
+}
+
+async function odooAuth(url, db, user, key) {
+  const res = await fetch(url + '/jsonrpc', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'call',
+      params: { service: 'common', method: 'authenticate', args: [db, user, key, {}] }
+    })
+  });
+  const data = await res.json();
+  return data.result;
+}
+
+async function connectOdoo() {
+  const url = document.getElementById('odooUrl').value.replace(/\/$/, '');
+  const db = document.getElementById('odooDb').value;
+  const user = document.getElementById('odooUser').value;
+  const key = document.getElementById('odooKey').value;
+  const errEl = document.getElementById('loginError');
+
+  if (!key) { errEl.textContent = 'Ingresa tu API Key'; errEl.style.display = 'block'; return; }
+
+  document.getElementById('loginSection').classList.add('hidden');
+  document.getElementById('loadingSection').classList.remove('hidden');
+  errEl.style.display = 'none';
+
+  try {
+    const uid = await odooAuth(url, db, user, key);
+    if (!uid) throw new Error('Credenciales inválidas');
+
+    document.getElementById('connectedUrl').textContent = url;
+
+    // 1. Líneas sin conciliar
+    const unrec = await odooRpc(url, db, uid, key, 'account.move.line', 'read_group',
+      [[[['account_id.reconcile','=',true],['full_reconcile_id','=',false],['balance','!=',0],['parent_state','=','posted']], ['account_id'], ['account_id']]],
+      { orderby: 'account_id_count desc' });
+
+    const totalUnrec = unrec.reduce((s, l) => s + l.account_id_count, 0);
+
+    // 2. Partners duplicados por RUT
+    const partners = await odooRpc(url, db, uid, key, 'res.partner', 'search_read',
+      [[[['is_company','=',true],['vat','!=',false],['active','=',true]]]],
+      { fields: ['name','vat'], limit: 3000 });
+
+    const byVat = {};
+    partners.forEach(p => {
+      if (p.vat && p.vat.length > 3) {
+        const v = p.vat.trim().toUpperCase();
+        if (!byVat[v]) byVat[v] = [];
+        byVat[v].push(p);
+      }
+    });
+    const dupVat = Object.entries(byVat).filter(([,v]) => v.length > 1);
+
+    // 3. Productos duplicados
+    const products = await odooRpc(url, db, uid, key, 'product.product', 'search_read',
+      [[[['active','=',true]]]],
+      { fields: ['name','default_code'], limit: 5000 });
+
+    const byName = {};
+    products.forEach(p => {
+      const n = p.name.trim().toUpperCase();
+      if (!byName[n]) byName[n] = [];
+      byName[n].push(p);
+    });
+    const dupName = Object.entries(byName).filter(([,v]) => v.length > 1).sort((a,b) => b[1].length - a[1].length);
+
+    // 4. Asientos duplicados
+    const moves = await odooRpc(url, db, uid, key, 'account.move', 'search_read',
+      [[[['state','=','posted'],['move_type','=','entry']]]],
+      { fields: ['name','ref','date','amount_total'], limit: 5000, order: 'date desc' });
+
+    const byMove = {};
+    moves.forEach(m => {
+      if (m.ref) {
+        const k = `${m.ref}|${m.amount_total}|${m.date}`;
+        if (!byMove[k]) byMove[k] = [];
+        byMove[k].push(m);
+      }
+    });
+    const dupMoves = Object.entries(byMove).filter(([,v]) => v.length > 1).sort((a,b) => b[1].length - a[1].length);
+
+    // 5. Borradores antiguos
+    const oldDrafts = await odooRpc(url, db, uid, key, 'account.move', 'search_count',
+      [[[['state','=','draft'],['move_type','!=','entry'],['create_date','<','2025-01-01']]]]);
+
+    // Render stats
+    document.getElementById('statsGrid').innerHTML = [
+      { n: totalUnrec.toLocaleString('es-CL'), l: 'Líneas sin conciliar', c: '#dc2626' },
+      { n: dupMoves.length, l: 'Asientos duplicados', c: '#ea580c' },
+      { n: dupName.length, l: 'Productos duplicados', c: '#ea580c' },
+      { n: dupVat.length, l: 'RUTs duplicados', c: '#f59e0b' },
+      { n: oldDrafts, l: 'Borradores antiguos', c: '#64748b' },
+    ].map(s => `<div class="stat"><div class="number" style="color:${s.c}">${s.n}</div><div class="label">${s.l}</div></div>`).join('');
+
+    // Render tables
+    document.getElementById('unrecTable').innerHTML = unrec.map(l => {
+      const pct = (l.account_id_count / totalUnrec * 100).toFixed(1);
+      const bg = pct > 10 ? '#fee2e2' : pct > 2 ? '#fef9c3' : '';
+      return `<tr style="background:${bg}"><td>${l.account_id_count.toLocaleString('es-CL')}</td><td>${l.account_id?.[1] || '?'}</td><td>${pct}%</td></tr>`;
+    }).join('');
+
+    document.getElementById('dupPartnersTable').innerHTML = dupVat.map(([rut, ps]) =>
+      `<tr><td>${rut}</td><td>${ps.length}</td><td>${ps.map(p => p.name).join('<br>')}</td></tr>`
+    ).join('') || '<tr><td colspan="3" style="color:#16a34a">Sin duplicados</td></tr>';
+
+    document.getElementById('dupMovesTable').innerHTML = dupMoves.slice(0, 15).map(([, mvs]) => {
+      const m = mvs[0];
+      const bg = mvs.length > 5 ? '#fee2e2' : mvs.length > 2 ? '#fef9c3' : '';
+      return `<tr style="background:${bg}"><td>${(m.ref||'').substring(0,40)}</td><td>$${m.amount_total.toLocaleString('es-CL')}</td><td>${m.date}</td><td class="severity-high">${mvs.length}</td></tr>`;
+    }).join('') || '<tr><td colspan="4" style="color:#16a34a">Sin duplicados</td></tr>';
+
+    document.getElementById('dupProductsTable').innerHTML = dupName.slice(0, 20).map(([, ps]) =>
+      `<tr><td>${ps[0].name.substring(0,50)}</td><td>${ps.length}</td><td>${ps.map(p => p.default_code || '-').join(', ')}</td></tr>`
+    ).join('') || '<tr><td colspan="3" style="color:#16a34a">Sin duplicados</td></tr>';
+
+    document.getElementById('loadingSection').classList.add('hidden');
+    document.getElementById('dashboard').classList.remove('hidden');
+
+  } catch (e) {
+    document.getElementById('loadingSection').classList.add('hidden');
+    document.getElementById('loginSection').classList.remove('hidden');
+    errEl.textContent = 'Error: ' + e.message;
+    errEl.style.display = 'block';
+  }
+}
+</script>
+</body>
+</html>
